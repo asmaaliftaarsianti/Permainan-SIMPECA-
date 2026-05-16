@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>SIMPECA - Belajar Pecahan</title>
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser-arcade-physics.min.js"></script>
+<style>
+body { margin: 0; background: #2c3e50; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: sans-serif; }
+canvas { border: 8px solid #fff; border-radius: 20px; box-shadow: 0 0 40px rgba(0,0,0,0.5); }
+</style>
+</head>
+<body>
+
+<script>
+// --- SISTEM SUARA (Tanpa Link) ---
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function playSound(type) {
+if (audioCtx.state === 'suspended') audioCtx.resume();
+const osc = audioCtx.createOscillator();
+const gain = audioCtx.createGain();
+osc.connect(gain); gain.connect(audioCtx.destination);
+if (type === 'correct') {
+osc.frequency.setValueAtTime(523, audioCtx.currentTime);
+osc.frequency.exponentialRampToValueAtTime(1046, audioCtx.currentTime + 0.1);
+gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+} else {
+osc.type = 'square';
+osc.frequency.setValueAtTime(110, audioCtx.currentTime);
+gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+}
+}
+
+const config = {
+type: Phaser.AUTO,
+width: 800, height: 600,
+backgroundColor: '#87CEEB',
+scene: { create: create }
+};
+
+const game = new Phaser.Game(config);
+let currentLevel = 1;
+let score = 0;
+let scoreText, questionText, feedbackText, nextBtn, levelGroup;
+
+const levels = [
+{ id: 1, type: 'drag', target: '1/4', slices: 4, color: 0xff4757, task: 'Manakah yang sesuai dengan gambar?' },
+{ id: 2, type: 'drag', target: '1/2', slices: 2, color: 0x2ed573, task: 'Manakah yang sesuai dengan gambar?' },
+{ id: 3, type: 'drag', target: '1/6', slices: 6, color: 0xffa502, task: 'Manakah yang sesuai dengan gambar?' },
+{ id: 4, type: 'drag', target: '1/8', slices: 8, color: 0x1e90ff, task: 'Manakah yang sesuai dengan gambar?' },
+{ id: 5, type: 'drag', target: '1/10', slices: 10, color: 0x70a1ff, task: 'Manakah yang sesuai dengan gambar?' },
+{ id: 6, type: 'compare', left: '1/3', right: '1/5', answer: '>', slicesL: 3, slicesR: 5, task: 'Mana yang potongan arsirnya lebih BESAR?' },
+{ id: 7, type: 'compare', left: '1/10', right: '1/2', answer: '<', slicesL: 10, slicesR: 2, task: 'Bandingkan: 1/10 titik-titik 1/2' },
+{ id: 8, type: 'sort', sequence: ['1/6', '1/4', '1/2'], task: 'Urutkan dari yang TERKECIL (arsir tersempit)' },
+{ id: 9, type: 'sort', sequence: ['1/10', '1/5', '1/3'], task: 'Susun dari nilai pecahan TERKECIL' },
+{ id: 10, type: 'sort', sequence: ['1/2', '1/4', '1/8'], reverse: true, task: 'HATI-HATI! Urutkan dari yang TERBESAR!' }
+];
+
+function create() {
+scoreText = this.add.text(20, 20, 'Skor: 0', { fontSize: '28px', fill: '#000', fontStyle: 'bold' });
+questionText = this.add.text(400, 70, '', { fontSize: '24px', fill: '#fff', stroke: '#000', strokeThickness: 5, align: 'center' }).setOrigin(0.5);
+feedbackText = this.add.text(400, 560, '', { fontSize: '32px', fontStyle: 'bold' }).setOrigin(0.5);
+levelGroup = this.add.group();
+loadLevel(this);
+}
+
+function drawFraction(scene, x, y, slices, color, size = 110) {
+let container = scene.add.container(x, y);
+let gr = scene.add.graphics();
+gr.fillStyle(0xffffff, 1); gr.fillCircle(0, 0, size);
+gr.fillStyle(color, 1);
+let step = (Math.PI * 2) / slices;
+gr.slice(0, 0, size, 0, step, false); gr.fillPath();
+gr.lineStyle(2, 0x000000, 0.5);
+for(let i=0; i<slices; i++) {
+let a = step * i;
+gr.lineBetween(0, 0, Math.cos(a)*size, Math.sin(a)*size);
+}
+gr.strokeCircle(0, 0, size);
+container.add(gr); levelGroup.add(container);
+}
+
+function loadLevel(scene) {
+levelGroup.clear(true, true);
+feedbackText.setText('');
+if(nextBtn) nextBtn.destroy();
+const data = levels[currentLevel - 1];
+questionText.setText(`SOAL ${data.id}: ${data.task}`);
+
+if (data.type === 'drag') {
+drawFraction(scene, 400, 300, data.slices, data.color);
+let opts = [data.target, `1/${data.slices + 3}`];
+Phaser.Utils.Array.Shuffle(opts);
+opts.forEach((v, i) => {
+let t = scene.add.text(250 + (i*300), 480, v, { fontSize: '50px', backgroundColor: '#e67e22', padding: 15 }).setInteractive().setOrigin(0.5);
+scene.input.setDraggable(t); levelGroup.add(t);
+t.on('drag', (p, x, y) => { t.x = x; t.y = y; });
+t.on('dragend', () => {
+if (Phaser.Math.Distance.Between(t.x, t.y, 400, 300) < 140 && v === data.target) handleWin(scene);
+else handleLose(scene, t);
+});
+});
+} else if (data.type === 'compare') {
+drawFraction(scene, 220, 300, data.slicesL, 0x3498db, 90);
+drawFraction(scene, 580, 300, data.slicesR, 0x2ecc71, 90);
+['<', '>', '='].forEach((s, i) => {
+let b = scene.add.text(300 + (i*100), 490, s, { fontSize: '60px', backgroundColor: '#2f3542', padding: 10 }).setInteractive().setOrigin(0.5);
+levelGroup.add(b);
+b.on('pointerdown', () => { if(s === data.answer) handleWin(scene); else handleLose(scene); });
+});
+} else if (data.type === 'sort') {
+data.sequence.forEach((v, i) => {
+let slot = scene.add.rectangle(200 + (i*200), 320, 140, 90, 0xffffff).setStrokeStyle(3, 0x000);
+levelGroup.add(slot);
+let itm = scene.add.text(400, 480, v, { fontSize: '40px', backgroundColor: '#8e44ad', padding: 12 }).setInteractive().setOrigin(0.5);
+scene.input.setDraggable(itm); levelGroup.add(itm);
+itm.on('drag', (p, x, y) => { itm.x = x; itm.y = y; });
+itm.on('dragend', () => {
+let tx = 200 + (i*200);
+if (Phaser.Math.Distance.Between(itm.x, itm.y, tx, 320) < 60) {
+itm.x = tx; itm.y = 320; itm.disableInteractive();
+if(i === 2) handleWin(scene);
+} else { handleLose(scene, itm); }
+});
+});
+}
+}
+
+function handleWin(scene) {
+playSound('correct'); score += 10; scoreText.setText('Skor: ' + score);
+feedbackText.setText('BENAR! ✅').setFill('#2ecc71');
+nextBtn = scene.add.text(400, 520, 'LANJUT', { fontSize: '24px', backgroundColor: '#f1c40f', padding: 10, color: '#000' }).setInteractive().setOrigin(0.5);
+nextBtn.on('pointerdown', () => {
+currentLevel++;
+if (currentLevel <= levels.length) loadLevel(scene);
+else feedbackText.setText('TAMAT! SKOR: ' + score);
+});
+}
+
+function handleLose(scene, obj) {
+playSound('wrong'); feedbackText.setText('SALAH! ❌ TET-TOT').setFill('#e74c3c');
+scene.cameras.main.shake(200, 0.02);
+if(obj && obj.input) { obj.x = obj.input.dragStartX; obj.y = obj.input.dragStartY; }
+}
+</script>
+</body>
+</html>
